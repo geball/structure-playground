@@ -13,13 +13,13 @@ type ResolverContext = Parameters<StructureResolver>[1]
 const HANDLED_TYPES = ['post', 'author', 'category']
 
 /**
- * A list of all posts, shown as a plain document type list.
- * Clicking a post opens the editor as usual.
+ * A list of all posts. Uses `documentTypeList` so Sanity wires up the
+ * default menu, "+" button, and intent handling for the `post` type.
  */
 const allPosts = (S: StructureBuilder) =>
   S.listItem()
+    .id('allPosts')
     .title('All Posts')
-    .schemaType('post')
     .child(
       S.documentTypeList('post')
         .title('All Posts')
@@ -27,25 +27,28 @@ const allPosts = (S: StructureBuilder) =>
     )
 
 /**
- * Posts grouped by author. First shows a list of authors, then a list of
- * posts filtered by that author. Posts can be edited directly from here.
+ * Posts grouped by author. The inner pane is a `documentTypeList('post')`
+ * with a filter/param + a parameterized initial value template. Because we
+ * use `documentTypeList` (not the bare `documentList`), Sanity automatically
+ * builds the correct menu and create-intent plumbing from the schema — we
+ * only override `initialValueTemplates` so the "+" button pre-populates the
+ * currently selected author.
  */
 const postsByAuthor = (S: StructureBuilder) =>
   S.listItem()
+    .id('postsByAuthor')
     .title('Posts by Author')
     .child(
       S.documentTypeList('author')
         .title('Posts by Author')
         .child((authorId) =>
-          S.documentList()
+          S.documentTypeList('post')
+            .id(`posts-by-author-${authorId}`)
             .title('Posts')
-            .schemaType('post')
             .filter('_type == "post" && author._ref == $authorId')
             .params({authorId})
             .defaultOrdering([{field: 'publishedAt', direction: 'desc'}])
-            .canHandleIntent(
-              (intentName, params) => intentName === 'edit' && params.type === 'post',
-            ),
+            .initialValueTemplates([S.initialValueTemplateItem('post-by-author', {authorId})]),
         ),
     )
 
@@ -55,6 +58,7 @@ const postsByAuthor = (S: StructureBuilder) =>
  */
 const postsByYear = (S: StructureBuilder, context: ResolverContext) =>
   S.listItem()
+    .id('postsByYear')
     .title('Posts by Year')
     .child(async () => {
       const years = await getPostYears(context)
@@ -67,10 +71,9 @@ const postsByYear = (S: StructureBuilder, context: ResolverContext) =>
               .id(`posts-year-${year}`)
               .title(String(year))
               .child(
-                S.documentList()
+                S.documentTypeList('post')
                   .id(`posts-year-${year}-list`)
                   .title(`Posts from ${year}`)
-                  .schemaType('post')
                   .filter(
                     '_type == "post" && dateTime(publishedAt) >= dateTime($start) && dateTime(publishedAt) < dateTime($end)',
                   )
@@ -79,9 +82,7 @@ const postsByYear = (S: StructureBuilder, context: ResolverContext) =>
                     end: `${year + 1}-01-01T00:00:00Z`,
                   })
                   .defaultOrdering([{field: 'publishedAt', direction: 'desc'}])
-                  .canHandleIntent(
-                    (intentName, params) => intentName === 'edit' && params.type === 'post',
-                  ),
+                  .initialValueTemplates([S.initialValueTemplateItem('post-by-year', {year})]),
               ),
           ),
         )
@@ -92,52 +93,55 @@ const postsByYear = (S: StructureBuilder, context: ResolverContext) =>
  */
 const postsByCategory = (S: StructureBuilder) =>
   S.listItem()
+    .id('postsByCategory')
     .title('Posts by Category')
     .child(
       S.documentTypeList('category')
         .title('Posts by Category')
         .child((categoryId) =>
-          S.documentList()
+          S.documentTypeList('post')
+            .id(`posts-by-category-${categoryId}`)
             .title('Posts')
-            .schemaType('post')
             .filter('_type == "post" && $categoryId in categories[]._ref')
             .params({categoryId})
             .defaultOrdering([{field: 'publishedAt', direction: 'desc'}])
-            .canHandleIntent(
-              (intentName, params) => intentName === 'edit' && params.type === 'post',
-            ),
+            .initialValueTemplates([S.initialValueTemplateItem('post-by-category', {categoryId})]),
         ),
     )
 
 /**
- * Recently published posts (last 30 days).
+ * Recently published posts (last 30 days). No "+" button — a brand-new post
+ * is not guaranteed to fall within the last 30 days.
  */
 const recentPosts = (S: StructureBuilder) =>
   S.listItem()
+    .id('recentPosts')
     .title('Recent Posts')
     .child(
-      S.documentList()
+      S.documentTypeList('post')
+        .id('recentPostsList')
         .title('Recent Posts')
-        .schemaType('post')
         .filter(
           '_type == "post" && defined(publishedAt) && dateTime(publishedAt) > dateTime(now()) - 60*60*24*30',
         )
         .defaultOrdering([{field: 'publishedAt', direction: 'desc'}])
-        .canHandleIntent((intentName, params) => intentName === 'edit' && params.type === 'post'),
+        .initialValueTemplates([]),
     )
 
 /**
- * Unpublished posts — those without a `publishedAt` date.
+ * Unpublished posts — those without a `publishedAt` date. Same reasoning as
+ * Recent Posts: no meaningful template, so no "+" button.
  */
 const unpublishedPosts = (S: StructureBuilder) =>
   S.listItem()
+    .id('unpublishedPosts')
     .title('Unpublished')
     .child(
-      S.documentList()
+      S.documentTypeList('post')
+        .id('unpublishedPostsList')
         .title('Unpublished Posts')
-        .schemaType('post')
         .filter('_type == "post" && !defined(publishedAt)')
-        .canHandleIntent((intentName, params) => intentName === 'edit' && params.type === 'post'),
+        .initialValueTemplates([]),
     )
 
 export const structure: StructureResolver = (S, context) =>
@@ -146,6 +150,7 @@ export const structure: StructureResolver = (S, context) =>
     .items([
       // ---- Posts: multiple entry points ----
       S.listItem()
+        .id('posts')
         .title('Posts')
         .child(
           S.list()
